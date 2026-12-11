@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HK Facility Names Explorer</title>
+<style>
+:root{--bg:#fff;--fg:#1d2330;--mut:#667085;--card:#f5f6f8;--bd:#d9dce2;--ac:#2557d6;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#14171d;--fg:#e6e8ee;--mut:#9aa3b2;--card:#1d2129;--bd:#333a46;--ac:#7aa2ff}}
+body{margin:0;font:15px/1.55 system-ui,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;background:var(--bg);color:var(--fg)}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--bd)}
+header h1{font-size:17px;margin:0 auto 0 0}
+button,select,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--bd);border-radius:6px;padding:4px 9px}
+button{cursor:pointer}button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+main{max-width:1100px;margin:0 auto;padding:14px 16px 60px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:12px;margin:12px 0}
+.cap{font-size:13px;color:var(--mut);margin:0 0 6px}.mut{color:var(--mut)}
+h2{font-size:16px;margin:0 0 4px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border-bottom:1px solid var(--bd);padding:4px 8px;text-align:left;vertical-align:top}
+th{cursor:pointer;white-space:nowrap}
+.heat td.c{text-align:center;cursor:pointer;min-width:70px}
+a.q{color:var(--ac);cursor:pointer;text-decoration:underline dotted}
+.tag{display:inline-block;padding:0 7px;border-radius:9px;font-size:12px;color:#fff}
+.page{display:none}.page.on{display:block}
+.todo{color:var(--mut);font-style:italic}
+</style></head><body>
+<header><h1 id="ttl"></h1>
+<nav id="nav"></nav>
+<button id="lg"></button></header>
+<main>
+<section id="p-explore" class="page">
+ <div class="bar">
+  <input id="q" type="search" size="22">
+  <select id="fcat"></select><select id="fchk"></select><select id="fdist"></select><select id="ftype"></select>
+  <button id="rst"></button><button id="cp"></button>
+  <b id="cnt"></b>
+ </div>
+ <div class="card"><h2 id="h1"></h2><p class="cap" id="c1"></p>
+  <label class="mut"><span id="l-min"></span> <input id="min" type="range" min="1" max="25" value="1"> <span id="minv">1</span></label>
+  <div id="sk"></div></div>
+ <div class="card"><h2 id="h2"></h2><p class="cap" id="c2"></p>
+  <select id="mode"></select><div class="scroll" id="heat"></div></div>
+ <div class="card"><h2 id="h3"></h2><p class="cap" id="c3"></p>
+  <button id="csv"></button><span class="mut" id="lim"></span>
+  <div class="scroll"><table id="grid"></table></div></div>
+</section>
+<section id="p-report" class="page"></section>
+<section id="p-code" class="page"></section>
+<section id="p-ai" class="page"></section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3-sankey@0.12.3/dist/d3-sankey.min.js"></script>
+<script>
+const CAT={transliteration:{en:"Transliteration",zh:"音譯",c:"#4c78a8"},semantic:{en:"Semantic translation",zh:"意譯",c:"#e08a2c"},
+ english_origin:{en:"English-origin name",zh:"英文源名／既定英文名",c:"#54a24b"},mixed:{en:"Mixed",zh:"混合",c:"#b279a2"},other:{en:"Other",zh:"其他",c:"#888"}};
+const I={
+en:{ttl:"How Hong Kong Names Its Facilities: Sound, Meaning, or English?",nav:["Explorer","Report","Codebook","AI Use"],lg:"繁體中文",
+ q:"Search Chinese / English / term…",allcat:"All categories",allchk:"All (checked or not)",yes:"Checked: yes",no:"Checked: no",alld:"All districts",allt:"All facility types",
+ rst:"Reset",cp:"Copy link",cnt:(n,t)=>`${n} of ${t} entries`,min:"Min. flow:",
+ h1:"Sankey: facility type → rendering category",c1:"Which facility types lead to which way of rendering the place name? Click a band or node to filter.",
+ h2:"Heat map: district × category",c2:"Which districts favour sound, meaning or English-origin names? Click a cell to filter.",mode:["Count","Row %"],
+ h3:"Data grid",c3:"What are the entries behind the charts? Click a header to sort, a blue term to search it.",csv:"Export CSV",lim:n=>` showing first ${n} rows (sorted); CSV exports all filtered rows.`,
+ none:"No data for these filters.",cols:["ID","Chinese name","English name","Category","Facility type","District","Checked","Key term"]},
+zh:{ttl:"香港設施名稱怎麼譯：音譯、意譯，還是沿用英文？",nav:["探索","學習報告","編碼手冊","AI 使用聲明"],lg:"English",
+ q:"搜尋中文／英文／詞語…",allcat:"所有類別",allchk:"全部（已核對／未核對）",yes:"已核對：是",no:"已核對：否",alld:"所有地區",allt:"所有設施類型",
+ rst:"重設",cp:"複製連結",cnt:(n,t)=>`${n} / ${t} 條`,min:"最小流量：",
+ h1:"桑基圖：設施類型 → 譯法類別",c1:"哪類設施傾向用哪種方式處理地名？點擊色帶或節點即可篩選。",
+ h2:"熱力圖：地區 × 類別",c2:"哪些地區偏好音譯、意譯或英文源名？點擊格子即可篩選。",mode:["數量","行百分比"],
+ h3:"資料表",c3:"圖表背後是哪些條目？點擊表頭排序，點擊藍色詞語即搜尋。",csv:"匯出 CSV",lim:n=>` 只顯示前 ${n} 行；CSV 會匯出全部篩選結果。`,
+ none:"此篩選條件下沒有資料。",cols:["編號","中文名稱","英文名稱","類別","設施類型","地區","已核對","關鍵詞"]}};
+const DEF={transliteration:{en:["English reproduces the Cantonese sound of the place element.","Read the Chinese in Cantonese; the English letters match the sound.","茶果嶺 → Cha Kwo Ling","Vinay & Darbelnet: borrowing"],zh:["英文按粵語讀音拼寫地名部分。","用粵語讀中文，英文字母與讀音相符。","茶果嶺 → Cha Kwo Ling","Vinay & Darbelnet：借用"]},
+ semantic:{en:["English renders the meaning of the place element.","English is ordinary words matching the Chinese meaning.","圓卓 → Round Table","Vinay & Darbelnet: calque / literal"],zh:["英文翻譯地名部分的意思。","英文是與中文語義相符的普通詞語。","圓卓 → Round Table","Vinay & Darbelnet：仿譯／直譯"]},
+ english_origin:{en:["The name is an established English or Western name; the Chinese echoes it, or the English is a long-used exonym.","English is a person’s name or known English place name.","結志街 → Gage Street；赤柱 → Stanley","(add your own toponym source)"],zh:["名稱本為既定英文名或西方人名，中文為其對應；或英文為沿用已久的外名。","英文是人名或既有英文地名。","結志街 → Gage Street；赤柱 → Stanley","（請補充你自己的地名翻譯文獻）"]},
+ mixed:{en:["One place element mixes two treatments.","Part by sound, part by meaning or established English.","新紅磡 → New Hung Hom","–"],zh:["同一地名部分混用兩種處理。","一部分音譯，一部分意譯或沿用英文。","新紅磡 → New Hung Hom","–"]},
+ other:{en:["Cannot be assigned.","Explain in notes.","–","–"],zh:["無法歸類。","在備註說明。","–","–"]}};
+const SEC=[["Origin","起源"],["Background","背景"],["Gap","研究缺口"],["Questions","研究問題"],["Method","方法"],["Analysis","分析"],["Conclusion","結論"],["Reflection","反思"]];
+const DRAFT={
+4:{en:"Source: FEHD facility and service locations (bilingual version), DATA.GOV.HK, file retrieved 2026-08-20 (confirm date; check the licence). The file has 1,599 rows, and a facility appears once per service category, so 431 duplicate rows were merged into 1,168 candidate facilities. Filters stated in advance: both names non-empty, the English side contains letters, the Chinese side contains Chinese characters. 500 entries were drawn at random with seed 2026 (script: build_corpus.py). I checked 50 randomly sampled entries (seed 2028) against the source and found 0 errors. Categories (Scheme A) were first coded by AI after reading all 500 pairs and then reviewed and accepted by me; there was no independent re-coding, so no inter-annotator agreement is reported, and 17 entries remain flagged as low confidence. The Chinese name is treated as the source text, an assumption, because the file does not state translation direction.",
+    zh:"資料來源：DATA.GOV.HK 的「食環署設施及服務地點（雙語版）」，檔案取得日期 2026-08-20（請確認日期並核對授權）。檔案共 1,599 行，同一設施會按服務類別重複出現，合併 431 條重複後得 1,168 個候選設施。事先訂明的篩選條件：中英文名稱均非空、英文含字母、中文含漢字。以固定種子 2026 隨機抽取 500 條（腳本：build_corpus.py）。另以種子 2028 隨機抽 50 條與來源核對，發現 0 個錯誤。類別（方案 A）先由 AI 閱讀全部 500 對名稱後編碼，再由我審閱並接受；沒有獨立重新編碼，因此不報告評分者間一致性，另有 17 條仍標為低信心。把中文名稱當作源文本是一個假設，因為檔案沒有說明翻譯方向。"},
+5:{en:"<b>Sankey (facility type → category).</b> Of 500 entries, 421 (84%) are transliteration, 44 (9%) English-origin, 29 (6%) semantic and 6 (1%) mixed. English-origin names are more common for refuse collection points (14 of 65, 22%) and markets (6 of 44, 14%) than for public toilets (14 of 258, 5%).</p><p><b>Heat map (district × category).</b> Non-transliteration is concentrated in older urban districts: Central and Western 16 of 21 (76%), Eastern 7 of 11 (64%), Southern 9 of 17 (53%). In New Territories districts it is rare: Yuen Long 4 of 106 (4%), North 1 of 69 (1%), Tuen Mun 1 of 26 (4%).</p><p><b>Data grid.</b> It lets a reader check individual cases, such as 結志街 / Gage Street (English-origin) against 茶果嶺道 / Cha Kwo Ling Road (transliteration). In the full candidate pool, 17 Chinese names have more than one English rendering (15 in the sample).</p><p>Possible reading (to be supported with literature): urban streets named in the colonial period keep English-origin names, while village names are rendered by sound. Limits: some districts have fewer than 25 entries, the sample covers only FEHD facilities, and the codes are AI-drafted.",
+    zh:"<b>桑基圖（設施類型 → 類別）。</b>500 條中，音譯 421 條（84%）、英文源名 44 條（9%）、意譯 29 條（6%）、混合 6 條（1%）。垃圾收集站（65 條中 14 條，22%）和街市（44 條中 6 條，14%）的英文源名比例高於公廁（258 條中 14 條，5%）。</p><p><b>熱力圖（地區 × 類別）。</b>非音譯集中在較舊的市區：中西區 21 條中 16 條（76%）、東區 11 條中 7 條（64%）、南區 17 條中 9 條（53%）。新界各區則很少：元朗 106 條中 4 條（4%）、北區 69 條中 1 條（1%）、屯門 26 條中 1 條（4%）。</p><p><b>資料表。</b>方便逐條核對，例如結志街 / Gage Street（英文源名）對比茶果嶺道 / Cha Kwo Ling Road（音譯）。在完整候選池中，有 17 個中文名稱對應多於一個英文譯名（樣本中 15 個）。</p><p>可能的解讀（需以文獻支持）：殖民時期命名的市區街道保留英文源名，村落名稱則按讀音音譯。限制：部分地區少於 25 條、樣本只涵蓋食環署設施、編碼由 AI 起草。"}};
+const TXT={
+0:{en:"When I translate Hong Kong street and place names, I often struggle to decide between transliteration and semantic translation. I wanted to know which approach is actually more common in official practice, so I analysed a sample of real bilingual names instead of relying on my own intuition.",
+   zh:"翻譯香港的街道和地方名稱時，我常常不確定應該用音譯還是意譯。我想知道官方實際上較常採用哪一種做法，所以分析了一批真實的雙語名稱，而不是只靠自己的直覺。"},
+1:{en:"The Hong Kong government publishes open data in which each facility has both a Chinese name and an English name. The names in this project belong to facilities run by the Food and Environmental Hygiene Department, such as public toilets, markets and refuse collection points, and they are usually named after a street, village or district. Rendering such names raises a familiar translation question: should the English follow the Cantonese sound, translate the meaning, or keep an English name that already exists? My codebook draws on Vinay and Darbelnet’s procedures of borrowing and calque, and on Venuti’s idea of foreignisation.",
+   zh:"香港政府公開的資料中，每個設施都有中文名稱和英文名稱。本專案使用的是食物環境衞生署管理的設施名稱，例如公廁、街市和垃圾收集站，這些名稱通常以街道、村落或地區命名。翻譯這類名稱會遇到一個常見問題：英文應該跟從粵語讀音、翻譯字面意思，還是沿用已有的英文名稱？我的編碼手冊參考了 Vinay 與 Darbelnet 的借用和仿譯程序，以及 Venuti 的異化概念。"},
+2:{en:"The dataset lists the Chinese and English names but does not say which translation approach was used for each name. Without that information, a reader cannot tell how often names are rendered by sound, by meaning or by an existing English name, or whether the choice differs between districts. This project fills that gap by building a codebook and coding 500 names myself.",
+   zh:"這份資料集列出了中英文名稱，但沒有說明每個名稱採用了哪種翻譯方法。沒有這項資訊，讀者無法知道名稱有多少是按讀音、按意思或沿用既有英文名稱翻譯的，也無法知道不同地區的做法是否不同。本專案建立了編碼手冊，並親自為 500 個名稱編碼，以補上這個缺口。"},
+3:{en:"The main question is whether Hong Kong facility names follow sound, meaning or an English original, and whether the choice depends on where the facility is. I also ask what share of the names falls into each category, and whether the pattern differs by district and by type of facility.",
+   zh:"主要問題是：香港設施名稱是跟從讀音、字面意思，還是沿用英文原名？這個選擇是否取決於設施所在的位置？我也想知道每個類別佔多少比例，以及不同地區和不同設施類型之間的分布有沒有分別。"},
+6:{en:"In my sample of 500 names, most names (84%) follow the Cantonese sound, but the pattern is not the same everywhere. In older urban districts such as Central and Western, Eastern and Southern, more than half of the names keep an English original or translate the meaning, while in New Territories districts such as Yuen Long and North almost all names follow the sound. This suggests that location is related to the translation approach, but the sample cannot show why. One possible explanation is colonial-period street naming in urban areas, which I would need to confirm with historical sources. Overall, the project produced a traceable 500-entry corpus, a codebook and an interactive explorer.",
+   zh:"在我的 500 個名稱樣本中，大多數（84%）按粵語讀音翻譯，但各地區的情況並不相同。在中西區、東區和南區等較舊的市區，超過一半的名稱沿用英文原名或按意思翻譯；而在元朗和北區等新界地區，幾乎所有名稱都按讀音翻譯。這顯示地點與翻譯方法有關，但樣本無法說明原因。一個可能的解釋是殖民時期市區街道的命名方式，但這需要歷史資料來證實。整體而言，本專案建立了來源可追溯的 500 條語料庫、編碼手冊和互動式探索工具。"},
+7:{en:"I learned that even a facility name carries a translation strategy, and that the choice is not only a matter of personal preference. In this sample, village and district names are mostly rendered by sound, names with an established English form tend to keep it, and descriptive names tend to be translated by meaning. This will help me choose an approach when I translate similar names, but the data only describes current official practice and does not show what is best. The hardest parts were deciding what each category means and giving the AI clear instructions. Claude helped a great deal with writing code, cleaning the data and suggesting categories, but it could not judge the translation choices for me, so I still had to check whether its points made sense. Next time I would code a sample independently before reading the AI’s codes, re-code it after a break to measure agreement, add more districts, and check my explanation against the literature.",
+   zh:"我發現，即使是一個設施名稱，背後也有翻譯策略，而且選擇方法並不只是個人喜好。在這個樣本中，村落和地區名稱大多按讀音翻譯，已有既定英文形式的名稱傾向沿用，描述性的名稱則傾向按意思翻譯。這可以幫助我日後翻譯類似名稱時選擇方法，但資料只反映目前的官方做法，並不能證明哪種做法最好。最困難的是界定每個類別的意思，以及向 AI 下達清晰的指令。Claude 在編寫程式、清理資料和建議類別方面幫了很大的忙，但它不能代替我判斷翻譯選擇，所以我仍然要自己檢查它的論點是否合理。下次我會先獨立為一部分條目編碼，再看 AI 的編碼，並在隔一段時間後重新編碼以計算一致性；我也會加入更多地區，並以文獻來檢驗我的解釋。"}};
+const AIH={en:["AI tools and underlying model","What I asked AI to do","What I did myself and checked by hand","One or two prompts that worked well","One thing AI got wrong, and how I noticed"],zh:["使用的 AI 工具與模型","我請 AI 做什麼","我自己做了什麼、人手核對了什麼","一兩個好用的提示語","AI 出錯的一個例子與我如何發現"]};
+const AIA={en:["I used Claude, made by Anthropic (Claude Sonnet 5.5 at the time of writing).",
+"I asked Claude to write the code for the website, to write the script that samples and cleans the data, to merge duplicate rows, to suggest category schemes, to draft the codebook and the first codes for all 500 entries, and to draft the Method and Analysis text of this report.",
+"I chose the topic and the data source, downloaded the data file, and decided which category scheme to use. I checked 50 randomly sampled entries against the source and found no errors. I read the AI’s codes and accepted them, but I did not code the entries independently, so I report no inter-annotator agreement. I wrote the main points of this report, and Claude helped me turn them into complete sentences and corrected them where needed.",
+"One prompt worked well. “Write the points in complete sentences, help me add and correct if my points are incorrect” made Claude improve my ideas instead of only rewriting them.",
+"When I uploaded the website to GitHub, the page could not load its data file. I described the error to Claude, which changed the page so that it looks for the data in two places and shows exactly which paths failed, and then the site worked. Earlier, Claude’s first cleaning script also left HTML codes such as &amp;#039; in the English names, which was found only when example entries were printed from the data and read, and its first categories put 84% of the names into one category, so the scheme was changed."],
+zh:["我使用 Anthropic 的 Claude（撰寫時為 Claude Sonnet 5.5）。",
+"我請 Claude 編寫網站程式、編寫抽樣和清理資料的腳本、合併重複的資料行、建議類別方案、起草編碼手冊和全部 500 條的初步編碼，以及起草本報告的方法和分析部分。",
+"我自己選擇了題目和資料來源，下載了資料檔案，並決定使用哪個類別方案。我隨機抽取 50 條與來源核對，沒有發現錯誤。我閱讀並接受了 AI 的編碼，但沒有獨立為條目編碼，因此不報告評分者間一致性。本報告的主要論點由我撰寫，Claude 協助把它們寫成完整句子，並在需要時作出修正。",
+"有一個提示語效果很好。「Write the points in complete sentences, help me add and correct if my points are incorrect」讓 Claude 改進我的想法，而不只是改寫句子。",
+"我把網站上傳到 GitHub 後，頁面讀不到資料檔案。我向 Claude 描述了錯誤，它修改了頁面，改為在兩個位置尋找資料，並顯示失敗的確切路徑，之後網站便能正常運作。此外，Claude 最初的清理腳本曾在英文名稱中留下 &amp;#039; 這類 HTML 代碼，是在列出並閱讀範例條目時才發現的；它最初的類別也把 84% 的名稱歸入同一類，所以後來改用新的方案。"]};
+let L=new URLSearchParams(location.search).get("lang")==="zh"?"zh":"en",D=[],M={};
+const P=new URLSearchParams(location.search);
+const S={q:P.get("q")||"",cat:P.get("cat")||"",chk:P.get("chk")||"",dist:P.get("dist")||"",type:P.get("type")||"",min:+P.get("min")||1,mode:P.get("mode")||"0",sort:"id",dir:1};
+let PAGE=P.get("page")||"explore";
+const $=s=>document.querySelector(s),t=k=>I[L][k],esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const cn=c=>CAT[c]?CAT[c][L]:c;
+const F=()=>{const q=S.q.toLowerCase();return D.filter(e=>(!S.cat||e.category===S.cat)&&(!S.chk||e.human_checked===S.chk)&&(!S.dist||e.district===S.dist)&&(!S.type||e.facility_type===S.type)&&(!q||[e.source_text,e.target_text,e.key_term,e.key_term_en].join(" ").toLowerCase().includes(q)))};
+const tog=(k,v)=>S[k]===v?"":v;
+function set(o){Object.assign(S,o);draw()}
+function url(){const p=new URLSearchParams();["q","cat","chk","dist","type"].forEach(k=>S[k]&&p.set(k,S[k]));if(S.min>1)p.set("min",S.min);if(S.mode!=="0")p.set("mode",S.mode);if(L==="zh")p.set("lang","zh");if(PAGE!=="explore")p.set("page",PAGE);return"?"+p}
+function opts(sel,first,vals,cur,lab){sel.innerHTML=`<option value="">${esc(first)}</option>`+vals.map(v=>`<option value="${esc(v)}">${esc(lab?lab(v):v)}</option>`).join("");sel.value=cur}
+function chrome(){
+ document.documentElement.lang=L==="zh"?"zh-Hant":"en";$("#ttl").textContent=t("ttl");$("#lg").textContent=t("lg");
+ $("#nav").innerHTML=["explore","report","code","ai"].map((k,i)=>`<button class="${PAGE===k?"on":""}" data-p="${k}">${t("nav")[i]}</button>`).join(" ");
+ $("#q").placeholder=t("q");$("#rst").textContent=t("rst");$("#cp").textContent=t("cp");$("#csv").textContent=t("csv");$("#l-min").textContent=t("min");
+ ["1","2","3"].forEach(n=>{$("#h"+n).textContent=t("h"+n);$("#c"+n).textContent=t("c"+n)});
+ opts($("#fcat"),t("allcat"),Object.keys(CAT),S.cat,cn);
+ opts($("#fchk"),t("allchk"),["yes","no"],S.chk,v=>t(v));
+ opts($("#fdist"),t("alld"),[...new Set(D.map(e=>e.district))].sort(),S.dist);
+ opts($("#ftype"),t("allt"),[...new Set(D.map(e=>e.facility_type))].sort(),S.type);
+ $("#mode").innerHTML=t("mode").map((m,i)=>`<option value="${i}">${m}</option>`).join("");$("#mode").value=S.mode;
+ document.querySelectorAll(".page").forEach(p=>p.classList.toggle("on",p.id==="p-"+PAGE));
+ pages();
+}
+function draw(){history.replaceState(null,"",url());$("#q").value=S.q;$("#fcat").value=S.cat;$("#fchk").value=S.chk;$("#fdist").value=S.dist;$("#ftype").value=S.type;$("#min").value=S.min;$("#minv").textContent=S.min;$("#mode").value=S.mode;
+ const R=F();$("#cnt").textContent=t("cnt")(R.length,D.length);sankey(R);heat(R);grid(R)}
+function sankey(R){const el=$("#sk");el.innerHTML="";const m=new Map();
+ R.forEach(e=>{const k=e.facility_type+"\u0001"+e.category;m.set(k,(m.get(k)||0)+1)});
+ const links=[...m].map(([k,v])=>{const[a,b]=k.split("\u0001");return{source:"t:"+a,target:"c:"+b,value:v,a,b}}).filter(l=>l.value>=S.min);
+ if(!links.length){el.innerHTML=`<p class="mut">${t("none")}</p>`;return}
+ const nodes=[...new Set(links.flatMap(l=>[l.source,l.target]))].map(id=>({id}));
+ const W=760,H=Math.max(260,nodes.length*17);
+ const g=d3.sankey().nodeId(d=>d.id).nodeWidth(12).nodePadding(8).extent([[190,4],[W-150,H-4]])({nodes,links});
+ const svg=d3.select(el).append("svg").attr("viewBox",`0 0 ${W} ${H}`).attr("width","100%");
+ svg.append("g").selectAll("path").data(g.links).join("path").attr("d",d3.sankeyLinkHorizontal()).attr("fill","none").attr("stroke",d=>CAT[d.b].c).attr("stroke-opacity",.45).attr("stroke-width",d=>Math.max(1,d.width)).style("cursor","pointer")
+  .on("click",(_,d)=>set({type:S.type===d.a&&S.cat===d.b?"":d.a,cat:S.type===d.a&&S.cat===d.b?"":d.b})).append("title").text(d=>`${d.a} → ${cn(d.b)}: ${d.value}`);
+ const nd=svg.append("g").selectAll("g").data(g.nodes).join("g").style("cursor","pointer").on("click",(_,d)=>d.id[0]==="t"?set({type:tog("type",d.id.slice(2))}):set({cat:tog("cat",d.id.slice(2))}));
+ nd.append("rect").attr("x",d=>d.x0).attr("y",d=>d.y0).attr("width",d=>d.x1-d.x0).attr("height",d=>Math.max(1,d.y1-d.y0)).attr("fill",d=>d.id[0]==="c"?CAT[d.id.slice(2)].c:"#7a8599");
+ nd.append("text").attr("x",d=>d.id[0]==="t"?d.x0-6:d.x1+6).attr("y",d=>(d.y0+d.y1)/2).attr("dy","0.35em").attr("text-anchor",d=>d.id[0]==="t"?"end":"start").attr("font-size",12).attr("fill","currentColor")
+  .text(d=>`${d.id[0]==="c"?cn(d.id.slice(2)):d.id.slice(2)} (${d.value})`)}
+function heat(R){const ds=[...new Set(R.map(e=>e.district))],cs=Object.keys(CAT).filter(c=>R.some(e=>e.category===c));
+ if(!ds.length){$("#heat").innerHTML=`<p class="mut">${t("none")}</p>`;return}
+ const n={};R.forEach(e=>{const k=e.district+"|"+e.category;n[k]=(n[k]||0)+1});
+ const tot=d=>R.filter(e=>e.district===d).length;ds.sort((a,b)=>tot(b)-tot(a));
+ const pct=S.mode==="1",mx=pct?100:Math.max(...Object.values(n));
+ $("#heat").innerHTML=`<table class="heat"><tr><th></th>${cs.map(c=>`<th data-c="${c}">${esc(cn(c))}</th>`).join("")}<th>Σ</th></tr>`+
+  ds.map(d=>`<tr><th data-d="${esc(d)}">${esc(d)}</th>${cs.map(c=>{const v=n[d+"|"+c]||0,x=pct?v/tot(d)*100:v;return`<td class="c" data-d="${esc(d)}" data-c="${c}" style="background:color-mix(in srgb,var(--ac) ${Math.round(x/mx*70)}%,transparent)">${v?(pct?x.toFixed(0)+"%":v):""}</td>`}).join("")}<td>${tot(d)}</td></tr>`).join("")+"</table>"}
+function grid(R){const k=S.sort,dir=S.dir;const A=[...R].sort((a,b)=>(a[k]>b[k]?1:a[k]<b[k]?-1:0)*dir),N=150;
+ $("#lim").textContent=R.length>N?t("lim")(N):"";
+ const keys=["id","source_text","target_text","category","facility_type","district","human_checked","key_term"];
+ $("#grid").innerHTML=`<tr>${t("cols").map((c,i)=>`<th data-k="${keys[i]}">${c}${S.sort===keys[i]?(dir>0?" ▲":" ▼"):""}</th>`).join("")}</tr>`+
+  A.slice(0,N).map(e=>`<tr><td>${e.id}</td><td>${esc(e.source_text)}</td><td>${esc(e.target_text)}</td><td><span class="tag" style="background:${CAT[e.category].c}">${esc(cn(e.category))}</span></td><td>${esc(e.facility_type)}</td><td>${esc(e.district)}</td><td>${e.human_checked}</td><td>${e.key_term?`<a class="q" data-q="${esc(e.key_term)}">${esc(e.key_term)}</a>`:""}</td></tr>`).join("")}
+function csv(){const R=F(),f=["id","source_text","target_text","source","category","human_checked","unit","key_term","facility_type","district"];
+ const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;const b=new Blob(["\ufeff"+[f.join(",")].concat(R.map(e=>f.map(k=>q(e[k])).join(","))).join("\n")],{type:"text/csv"});
+ const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="corpus_filtered.csv";a.click()}
+function pages(){
+ const h=L==="zh";
+ $("#p-report").innerHTML=`<h2>${h?"學習報告":"Learning report"}</h2>`+
+  SEC.map((s,i)=>`<div class="card"><h2>${i+1}. ${s[h?1:0]}</h2>${TXT[i]?`<p>${TXT[i][h?"zh":"en"]}</p>`:DRAFT[i]?`<p>${DRAFT[i][h?"zh":"en"]}</p>`:`<p class="todo">TODO</p>`}</div>`).join("");
+ $("#p-code").innerHTML=`<h2>${h?"編碼手冊（草稿）":"Codebook (draft)"}</h2><p class="mut">${h?"只編碼地名部分；忽略 Road／Street／Village 等通名、括號與數字。":"Only the place element is coded; generic words (Road, Street, Village…), brackets and numbers are ignored."}</p><div class="scroll"><table><tr>${(h?["類別","定義","判斷規則","例子","理論來源"]:["Category","Definition","Decision rule","Example","Theory source"]).map(x=>`<th>${x}</th>`).join("")}</tr>`+
+  Object.keys(DEF).map(c=>{const d=DEF[c][L];return`<tr><td>${cn(c)}</td><td>${d[0]}</td><td>${d[1]}</td><td>${d[2]}</td><td>${d[3]}</td></tr>`}).join("")+`</table></div><div class="card"><h2>${h?"邊界個案：新紅磡":"Boundary case: 新紅磡 (New Hung Hom)"}</h2><p>${h?"「新紅磡碼頭公廁 / New Hung Hom Ferry Pier Public Toilet」（fehd-033）的地名部分可以編為音譯，因為「紅磡」按讀音譯作 Hung Hom；也可以編為意譯，因為「新」按意思譯作 New。我把它編為混合，因為同一個地名部分的兩個組成部分採用了不同的處理方式。同一個「新」字在新田則按讀音譯作 San（San Tin），可見「新」字的處理並不一致。":"The place element in 新紅磡碼頭公廁 / New Hung Hom Ferry Pier Public Toilet (fehd-033) could be coded as transliteration, because 紅磡 is rendered by sound as Hung Hom, or as semantic translation, because 新 is rendered by meaning as New. I coded it as mixed because the two parts of one place element receive different treatments. The same character 新 is rendered by sound as San in 新田 (San Tin), which shows that its treatment is not consistent."}</p></div>`;
+ $("#p-ai").innerHTML=`<h2>${h?"AI 使用聲明":"AI Use Declaration"}</h2>`+AIH[L].map((x,i)=>`<div class="card"><h2>${x}</h2><p>${AIA[L][i]}</p></div>`).join("")}
+document.addEventListener("click",ev=>{const e=ev.target;
+ if(e.dataset.p){PAGE=e.dataset.p;chrome();draw();return}
+ if(e.dataset.q){S.q=e.dataset.q;PAGE="explore";chrome();draw();return}
+ if(e.dataset.k){S.dir=S.sort===e.dataset.k?-S.dir:1;S.sort=e.dataset.k;draw();return}
+ if(e.classList.contains("c")){const same=S.dist===e.dataset.d&&S.cat===e.dataset.c;set({dist:same?"":e.dataset.d,cat:same?"":e.dataset.c});return}
+ if(e.tagName==="TH"&&e.dataset.d)set({dist:tog("dist",e.dataset.d)});if(e.tagName==="TH"&&e.dataset.c)set({cat:tog("cat",e.dataset.c)})});
+$("#q").oninput=e=>set({q:e.target.value.trim()});
+[["fcat","cat"],["fchk","chk"],["fdist","dist"],["ftype","type"]].forEach(([i,k])=>$("#"+i).onchange=e=>set({[k]:e.target.value}));
+$("#min").oninput=e=>set({min:+e.target.value});$("#mode").onchange=e=>set({mode:e.target.value});
+$("#rst").onclick=()=>set({q:"",cat:"",chk:"",dist:"",type:"",min:1,mode:"0"});
+$("#cp").onclick=()=>navigator.clipboard&&navigator.clipboard.writeText(location.href);
+$("#csv").onclick=csv;$("#lg").onclick=()=>{L=L==="en"?"zh":"en";chrome();draw()};
+const get=async f=>{const tried=[];for(const u of ["data/"+f,f]){try{const r=await fetch(u);if(r.ok)return await r.json();tried.push(u+" → HTTP "+r.status)}catch(x){tried.push(u+" → "+x.message)}}throw new Error(tried.join("; "))};
+Promise.all([get("corpus.json"),get("method_numbers.json").catch(()=>({}))]).then(([d,m])=>{D=d;M=m;chrome();draw()})
+ .catch(x=>{document.body.insertAdjacentHTML("beforeend","<p style='padding:16px'>Could not load corpus.json. Tried: "+esc(x.message)+". Put corpus.json in a folder named data next to index.html, and open the site through its GitHub Pages address.</p>")});
+</script></body></html>
